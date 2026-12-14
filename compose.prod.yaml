@@ -1,0 +1,52 @@
+# Produção do Kan (fork brunofunnie/kan de kanbn/kan) na VPS vps-bart: https://kan.funnie.dev.
+# Git stack `kan` do Dockhand: o deploy clona este fork e builda a imagem na VPS (target `aio`, o mesmo da imagem
+# publicada ghcr.io/kanbn/kan: web + API embutida). O docker-compose.yml do upstream fica para dev/self-host padrão.
+#
+# Banco: `kan` no Postgres compartilhado da VPS (stack databases, databases-postgres-1), usuário `kan` só com
+# CONNECT nele (REVOKE de PUBLIC); extensões pg_trgm e uuid-ossp criadas pelo admin. Entra no backup diário da stack
+# databases. As migrations rodam na subida (RUN_MIGRATIONS=true).
+# Entrada: Cloudflare (DNS kan.funnie.dev com proxy) -> nginx-proxy-manager (cert cf-origin funnie.dev) -> kan-web:3000.
+# Segredos no Infisical (/containers/kan, via DOCKHAND_SECRET_SELECTOR da stack): POSTGRES_URL, BETTER_AUTH_SECRET.
+# Login só por e-mail e senha; sem SMTP e sem S3 (anexos). Cadastro público desligado (KAN_DISABLE_SIGN_UP, padrão true).
+# Atualizar com o upstream: `gh repo sync brunofunnie/kan` (o Dockhand redeploya no próximo sync).
+services:
+  kan-web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      target: aio
+    image: kan-web:local
+    container_name: kan-web
+    restart: unless-stopped
+    environment:
+      NEXT_PUBLIC_BASE_URL: https://kan.funnie.dev
+      POSTGRES_URL: ${POSTGRES_URL:?defina POSTGRES_URL em /containers/kan no Infisical}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?defina BETTER_AUTH_SECRET em /containers/kan no Infisical}
+      RUN_MIGRATIONS: "true"
+      NEXT_PUBLIC_ALLOW_CREDENTIALS: "true"
+      NEXT_PUBLIC_DISABLE_SIGN_UP: ${KAN_DISABLE_SIGN_UP:-true}
+      NEXT_PUBLIC_DISABLE_EMAIL: "true"
+      RATE_LIMIT_IP_HEADER: cf-connecting-ip
+      LOG_LEVEL: info
+    networks: [shared]
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits: { memory: 1g }
+    healthcheck:
+      test: ["CMD", "/nodejs/bin/node", "-e", "fetch(\"http://127.0.0.1:3000/api/health\").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+networks:
+  shared:
+    external: true
+    name: ${SHARED_NETWORK:-bart-network}
