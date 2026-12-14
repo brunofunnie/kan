@@ -6,8 +6,12 @@
 # CONNECT nele (REVOKE de PUBLIC); extensões pg_trgm e uuid-ossp criadas pelo admin. Entra no backup diário da stack
 # databases. As migrations rodam na subida (RUN_MIGRATIONS=true).
 # Entrada: Cloudflare (DNS kan.funnie.dev com proxy) -> nginx-proxy-manager (cert cf-origin funnie.dev) -> kan-web:3000.
-# Segredos no Infisical (/containers/kan, via DOCKHAND_SECRET_SELECTOR da stack): POSTGRES_URL, BETTER_AUTH_SECRET.
-# Login só por e-mail e senha; sem SMTP e sem S3 (anexos). Cadastro público desligado (KAN_DISABLE_SIGN_UP, padrão true).
+# Segredos no Infisical (/containers/kan, via DOCKHAND_SECRET_SELECTOR da stack): POSTGRES_URL, BETTER_AUTH_SECRET,
+# S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY.
+# Anexos e avatares: Garage da VPS, buckets privados kan-attachments e kan-avatars (chave Garage `kan`, só nesses dois;
+# a chave `backup` lê os dois, então entram no backup do Garage). O navegador abre URLs assinadas, por isso o S3 do
+# Garage tem endereço público: s3.funnie.dev (Cloudflare -> nginx-proxy-manager -> garage:3900). O upload passa pelo Kan.
+# Login só por e-mail e senha; sem SMTP. Cadastro público desligado (KAN_DISABLE_SIGN_UP, padrão true).
 # Atualizar com o upstream: `gh repo sync brunofunnie/kan` (o Dockhand redeploya no próximo sync).
 services:
   kan-web:
@@ -27,6 +31,14 @@ services:
       NEXT_PUBLIC_DISABLE_SIGN_UP: ${KAN_DISABLE_SIGN_UP:-true}
       NEXT_PUBLIC_DISABLE_EMAIL: "true"
       RATE_LIMIT_IP_HEADER: cf-connecting-ip
+      S3_ENDPOINT: https://s3.funnie.dev
+      S3_REGION: garage
+      S3_FORCE_PATH_STYLE: "true"
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:?defina S3_ACCESS_KEY_ID em /containers/kan no Infisical}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:?defina S3_SECRET_ACCESS_KEY em /containers/kan no Infisical}
+      NEXT_PUBLIC_STORAGE_URL: https://s3.funnie.dev
+      NEXT_PUBLIC_ATTACHMENTS_BUCKET_NAME: kan-attachments
+      NEXT_PUBLIC_AVATAR_BUCKET_NAME: kan-avatars
       LOG_LEVEL: info
     networks: [shared]
     security_opt:
